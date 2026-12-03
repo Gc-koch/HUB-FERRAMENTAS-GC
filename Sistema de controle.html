@@ -511,11 +511,11 @@
                                 <div class="row mb-3">
                                     <div class="col-md-6">
                                         <label for="startDate" class="form-label">Data Inicial</label>
-                                        <input type="date" class="form-control" id="startDate" min="2025-01-01" max="2026-12-31" required>
+                                        <input type="date" class="form-control" id="startDate" min="2025-01-01" required>
                                     </div>
                                     <div class="col-md-6">
                                         <label for="endDate" class="form-label">Data Final</label>
-                                        <input type="date" class="form-control" id="endDate" min="2025-01-01" max="2026-12-31" required>
+                                        <input type="date" class="form-control" id="endDate" min="2025-01-01" required>
                                     </div>
                                 </div>
                                 <button type="submit" class="btn btn-primary w-100">
@@ -586,6 +586,7 @@
                                 <button class="btn btn-sm btn-outline-secondary reset-columns-btn" id="resetColumnsBtn" title="Redefinir larguras das colunas">
                                     <i class="bi bi-arrow-clockwise"></i> Redefinir Colunas
                                 </button>
+                                <span class="badge bg-secondary ms-1" id="ghStatus" title="Sincronização com GitHub">GitHub: desconectado</span>
                                 <button class="btn btn-sm btn-outline-primary ms-1" id="exportDataBtn">
                                     <i class="bi bi-download"></i> Exportar
                                 </button>
@@ -747,6 +748,16 @@ Equipe Ação do Real
                             <input type="file" id="restoreFileInput" accept=".json" style="display: none;">
                         </div>
                     </div>
+                    <div class="mb-3">
+                        <label for="ghToken" class="form-label">Sincronização GitHub (repositório privado)</label>
+                        <input type="password" class="form-control" id="ghToken" placeholder="Cole o token pessoal do GitHub" autocomplete="off" maxlength="200">
+                        <div class="form-text">O token fica salvo apenas neste navegador. Os dados são gravados automaticamente em Gc-koch/hub-ferramentas-dados.</div>
+                        <div class="d-grid gap-2 mt-2">
+                            <button class="btn btn-outline-success" id="ghConnectBtn"><i class="bi bi-github"></i> Conectar e carregar do GitHub</button>
+                            <button class="btn btn-outline-primary" id="ghSaveNowBtn"><i class="bi bi-cloud-upload"></i> Salvar no GitHub agora</button>
+                            <button class="btn btn-outline-danger" id="ghDisconnectBtn"><i class="bi bi-x-circle"></i> Desconectar</button>
+                        </div>
+                    </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Fechar</button>
@@ -886,6 +897,10 @@ Equipe Ação do Real
             document.getElementById('restoreDataBtn').addEventListener('click', triggerRestore);
             document.getElementById('restoreFileInput').addEventListener('change', restoreData);
             document.getElementById('resetColumnsBtn').addEventListener('click', resetColumnWidths);
+            document.getElementById('ghConnectBtn').addEventListener('click', ghConnect);
+            document.getElementById('ghSaveNowBtn').addEventListener('click', () => ghSave(true));
+            document.getElementById('ghDisconnectBtn').addEventListener('click', ghDisconnect);
+            ghInit();
             
             // Navegação entre views
             document.querySelector('.inicio-link').addEventListener('click', function(e) {
@@ -1048,13 +1063,31 @@ Equipe Ação do Real
         }
 
         // Funções do Calendário
+        // Seletor de ano sem limite: sempre cobre do ano exibido -2 até +5
+        function syncYearSelector(year) {
+            const sel = document.getElementById('yearSelector');
+            const existing = Array.from(sel.options).map(o => parseInt(o.value));
+            const from = Math.min(2025, year - 2, ...existing);
+            const to = Math.max(year + 5, ...existing);
+            if (existing.length !== (to - from + 1) || existing[0] !== from) {
+                sel.textContent = '';
+                for (let y = from; y <= to; y++) {
+                    const opt = document.createElement('option');
+                    opt.value = y;
+                    opt.textContent = y;
+                    sel.appendChild(opt);
+                }
+            }
+            sel.value = year;
+        }
+
         function renderCalendar(month, year) {
             const calendarEl = document.getElementById('calendar');
             const monthNames = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
                 "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
             
             document.getElementById('currentMonth').textContent = `${monthNames[month]} ${year}`;
-            document.getElementById('yearSelector').value = year;
+            syncYearSelector(year);
             
             const firstDay = new Date(year, month, 1);
             const lastDay = new Date(year, month + 1, 0);
@@ -1165,7 +1198,7 @@ Equipe Ação do Real
             if (currentMonth < 0) {
                 currentMonth = 11;
                 currentYear--;
-                document.getElementById('yearSelector').value = currentYear;
+                syncYearSelector(currentYear);
             }
             renderCalendar(currentMonth, currentYear);
         }
@@ -1175,7 +1208,7 @@ Equipe Ação do Real
             if (currentMonth > 11) {
                 currentMonth = 0;
                 currentYear++;
-                document.getElementById('yearSelector').value = currentYear;
+                syncYearSelector(currentYear);
             }
             renderCalendar(currentMonth, currentYear);
         }
@@ -1686,6 +1719,7 @@ Equipe Ação do Real
             settings.defaultEmail = document.getElementById('defaultEmail').value;
             
             localStorage.setItem('acaoDoRealSettings', JSON.stringify(settings));
+            ghScheduleSave();
             
             // Fechar modal
             const configModal = bootstrap.Modal.getInstance(document.getElementById('configModal'));
@@ -1707,10 +1741,173 @@ Equipe Ação do Real
 
         function saveItems() {
             localStorage.setItem('acaoDoRealItems', JSON.stringify(items));
+            ghScheduleSave();
         }
 
         function saveHistory() {
             localStorage.setItem('acaoDoRealHistory', JSON.stringify(historyItems));
+            ghScheduleSave();
+        }
+
+        // ===== Sincronização com GitHub (repositório privado) =====
+        const GH_REPO = 'Gc-koch/hub-ferramentas-dados';
+        const GH_PATH = 'sistema-controle/dados.json';
+        const GH_API = `https://api.github.com/repos/${GH_REPO}/contents/${GH_PATH}`;
+        const GH_TOKEN_KEY = 'acaoDoRealGhToken';
+        let ghSha = null;          // versão atual do arquivo no GitHub
+        let ghTimer = null;
+        let ghBusy = false;
+        let ghPending = false;
+        let ghReady = false;       // só salva depois de carregar do GitHub (evita sobrescrever)
+
+        function ghToken() { return localStorage.getItem(GH_TOKEN_KEY) || ''; }
+
+        function ghSetStatus(text, cls) {
+            const el = document.getElementById('ghStatus');
+            el.textContent = 'GitHub: ' + text;
+            el.className = 'badge ms-1 bg-' + cls;
+        }
+
+        function ghHeaders() {
+            return {
+                'Authorization': 'Bearer ' + ghToken(),
+                'Accept': 'application/vnd.github+json',
+                'X-GitHub-Api-Version': '2022-11-28'
+            };
+        }
+
+        function utf8ToBase64(str) {
+            const bytes = new TextEncoder().encode(str);
+            let bin = '';
+            for (let i = 0; i < bytes.length; i += 0x8000) {
+                bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+            }
+            return btoa(bin);
+        }
+
+        function base64ToUtf8(b64) {
+            const bin = atob(b64.replace(/\s/g, ''));
+            const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+            return new TextDecoder().decode(bytes);
+        }
+
+        function ghBuildPayload() {
+            return {
+                items: items,
+                historyItems: historyItems,
+                settings: settings,
+                columnWidths: JSON.parse(localStorage.getItem('acaoDoRealColumnWidths') || '{}'),
+                exportDate: new Date().toISOString()
+            };
+        }
+
+        async function ghLoad() {
+            ghSetStatus('carregando...', 'info');
+            const res = await fetch(GH_API + '?ref=main', { headers: ghHeaders(), cache: 'no-store' });
+            if (res.status === 404) {          // arquivo ainda não existe: cria com os dados locais
+                ghSha = null;
+                ghReady = true;
+                await ghSave(false);
+                return;
+            }
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const meta = await res.json();
+            const data = JSON.parse(base64ToUtf8(meta.content));
+            if (!data || !Array.isArray(data.items) || !Array.isArray(data.historyItems)) {
+                throw new Error('Arquivo de dados inválido no GitHub');
+            }
+            ghSha = meta.sha;
+            items = data.items;
+            historyItems = data.historyItems;
+            if (data.settings && typeof data.settings === 'object') settings = data.settings;
+            if (data.columnWidths) localStorage.setItem('acaoDoRealColumnWidths', JSON.stringify(data.columnWidths));
+            localStorage.setItem('acaoDoRealItems', JSON.stringify(items));
+            localStorage.setItem('acaoDoRealHistory', JSON.stringify(historyItems));
+            localStorage.setItem('acaoDoRealSettings', JSON.stringify(settings));
+            renderItemsTable();
+            renderHistoryTable();
+            renderCalendar(currentMonth, currentYear);
+            checkAlerts();
+            loadSettings();
+            ghReady = true;
+            ghSetStatus('sincronizado', 'success');
+        }
+
+        async function ghSave(manual) {
+            if (!ghToken() || !ghReady) return;
+            if (ghBusy) { ghPending = true; return; }
+            ghBusy = true;
+            ghSetStatus('salvando...', 'info');
+            try {
+                const body = {
+                    message: 'Atualiza dados do Sistema de Controle - ' + new Date().toLocaleString('pt-BR'),
+                    content: utf8ToBase64(JSON.stringify(ghBuildPayload(), null, 2)),
+                    branch: 'main'
+                };
+                if (ghSha) body.sha = ghSha;
+                const res = await fetch(GH_API, { method: 'PUT', headers: ghHeaders(), body: JSON.stringify(body) });
+                if (res.status === 409 || res.status === 422) {
+                    ghSetStatus('conflito', 'warning');
+                    alert('Os dados no GitHub foram alterados por outra pessoa. Use "Conectar e carregar do GitHub" para atualizar antes de salvar.');
+                    return;
+                }
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const out = await res.json();
+                ghSha = out.content.sha;
+                ghSetStatus('sincronizado', 'success');
+                if (manual) alert('Dados salvos no GitHub com sucesso!');
+            } catch (err) {
+                console.error('Erro ao salvar no GitHub:', err);
+                ghSetStatus('erro ao salvar', 'danger');
+                if (manual) alert('Erro ao salvar no GitHub. Verifique o token e a conexão.');
+            } finally {
+                ghBusy = false;
+                if (ghPending) { ghPending = false; ghScheduleSave(); }
+            }
+        }
+
+        function ghScheduleSave() {
+            if (!ghToken() || !ghReady) return;
+            ghSetStatus('alterações pendentes', 'warning');
+            clearTimeout(ghTimer);
+            ghTimer = setTimeout(() => ghSave(false), 2000);
+        }
+
+        async function ghConnect() {
+            const input = document.getElementById('ghToken');
+            const token = input.value.trim();
+            if (token) {
+                if (!/^[A-Za-z0-9_]+$/.test(token)) { alert('Token inválido.'); return; }
+                localStorage.setItem(GH_TOKEN_KEY, token);
+            }
+            if (!ghToken()) { alert('Informe o token do GitHub.'); return; }
+            input.value = '';
+            ghReady = false;
+            try {
+                await ghLoad();
+                alert('Conectado ao GitHub. Os dados serão salvos automaticamente.');
+            } catch (err) {
+                console.error('Erro ao conectar no GitHub:', err);
+                ghSetStatus('erro ao conectar', 'danger');
+                alert('Não foi possível conectar ao GitHub. Verifique se o token tem acesso ao repositório ' + GH_REPO + '.');
+            }
+        }
+
+        function ghDisconnect() {
+            localStorage.removeItem(GH_TOKEN_KEY);
+            ghReady = false;
+            ghSha = null;
+            clearTimeout(ghTimer);
+            ghSetStatus('desconectado', 'secondary');
+            alert('Desconectado do GitHub. Os dados continuam salvos neste navegador.');
+        }
+
+        function ghInit() {
+            if (!ghToken()) return;
+            ghLoad().catch(err => {
+                console.error('Erro ao carregar do GitHub:', err);
+                ghSetStatus('erro ao carregar', 'danger');
+            });
         }
     </script>
 </body>
