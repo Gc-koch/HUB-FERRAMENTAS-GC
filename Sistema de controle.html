@@ -511,11 +511,11 @@
                                 <div class="row mb-3">
                                     <div class="col-md-6">
                                         <label for="startDate" class="form-label">Data Inicial</label>
-                                        <input type="date" class="form-control" id="startDate" min="2025-01-01" max="2026-12-31" required>
+                                        <input type="date" class="form-control" id="startDate" min="2025-01-01" required>
                                     </div>
                                     <div class="col-md-6">
                                         <label for="endDate" class="form-label">Data Final</label>
-                                        <input type="date" class="form-control" id="endDate" min="2025-01-01" max="2026-12-31" required>
+                                        <input type="date" class="form-control" id="endDate" min="2025-01-01" required>
                                     </div>
                                 </div>
                                 <button type="submit" class="btn btn-primary w-100">
@@ -1048,13 +1048,31 @@ Equipe Ação do Real
         }
 
         // Funções do Calendário
+        // Seletor de ano sem limite: sempre cobre do ano exibido -2 até +5
+        function syncYearSelector(year) {
+            const sel = document.getElementById('yearSelector');
+            const existing = Array.from(sel.options).map(o => parseInt(o.value));
+            const from = Math.min(2025, year - 2, ...existing);
+            const to = Math.max(year + 5, ...existing);
+            if (existing.length !== (to - from + 1) || existing[0] !== from) {
+                sel.textContent = '';
+                for (let y = from; y <= to; y++) {
+                    const opt = document.createElement('option');
+                    opt.value = y;
+                    opt.textContent = y;
+                    sel.appendChild(opt);
+                }
+            }
+            sel.value = year;
+        }
+
         function renderCalendar(month, year) {
             const calendarEl = document.getElementById('calendar');
             const monthNames = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
                 "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
             
             document.getElementById('currentMonth').textContent = `${monthNames[month]} ${year}`;
-            document.getElementById('yearSelector').value = year;
+            syncYearSelector(year);
             
             const firstDay = new Date(year, month, 1);
             const lastDay = new Date(year, month + 1, 0);
@@ -1165,7 +1183,7 @@ Equipe Ação do Real
             if (currentMonth < 0) {
                 currentMonth = 11;
                 currentYear--;
-                document.getElementById('yearSelector').value = currentYear;
+                syncYearSelector(currentYear);
             }
             renderCalendar(currentMonth, currentYear);
         }
@@ -1175,7 +1193,7 @@ Equipe Ação do Real
             if (currentMonth > 11) {
                 currentMonth = 0;
                 currentYear++;
-                document.getElementById('yearSelector').value = currentYear;
+                syncYearSelector(currentYear);
             }
             renderCalendar(currentMonth, currentYear);
         }
