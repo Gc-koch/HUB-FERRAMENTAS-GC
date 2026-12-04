@@ -934,6 +934,13 @@ Equipe Ação do Real
             document.getElementById('restoreDataBtn').addEventListener('click', triggerRestore);
             document.getElementById('restoreFileInput').addEventListener('change', restoreData);
             document.getElementById('resetColumnsBtn').addEventListener('click', resetColumnWidths);
+            // Campos de data: clicar abre o calendário; digitar continua funcionando
+            ['startDate', 'endDate'].forEach(id => {
+                document.getElementById(id).addEventListener('click', function () {
+                    if (typeof this.showPicker !== 'function') return;
+                    try { this.showPicker(); } catch (err) { /* navegador não permite: segue com digitação */ }
+                });
+            });
             document.getElementById('ghConnectBtn').addEventListener('click', ghConnect);
             document.getElementById('ghSaveNowBtn').addEventListener('click', () => ghSave(true));
             document.getElementById('ghDisconnectBtn').addEventListener('click', ghDisconnect);
