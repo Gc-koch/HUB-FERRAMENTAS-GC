@@ -53,11 +53,19 @@
             border: none;
         }
         
+        /* Calendário com caixas de tamanho fixo */
+        #calendar .table {
+            table-layout: fixed;
+            width: 100%;
+        }
+
         .calendar-day {
             border: 1px solid #dee2e6;
+            width: 14.2857%;
             height: 120px;
             padding: 5px;
-            overflow-y: auto;
+            vertical-align: top;
+            overflow: hidden;
             cursor: pointer;
             transition: all 0.2s;
         }
@@ -101,6 +109,9 @@
             border-radius: 3px;
             margin-bottom: 2px;
             cursor: pointer;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
         
         .event-item.warning {
@@ -583,7 +594,7 @@
                                     <button class="btn btn-sm btn-outline-secondary" id="prevMonth">
                                         <i class="bi bi-chevron-left"></i>
                                     </button>
-                                    <span id="currentMonth" class="mx-2">Outubro 2025</span>
+                                    <span id="currentMonth" class="mx-2"></span>
                                     <button class="btn btn-sm btn-outline-secondary" id="nextMonth">
                                         <i class="bi bi-chevron-right"></i>
                                     </button>
@@ -865,9 +876,9 @@ Equipe Ação do Real
         };
 
         // Variáveis para controle do calendário
-        let currentDate = new Date('2025-10-26'); // Data base para mostrar outubro 2025
+        let currentDate = new Date(); // Abre no mês e ano atuais
         let currentMonth = currentDate.getMonth();
-        let currentYear = 2025; // Ano inicial
+        let currentYear = currentDate.getFullYear();
         let selectedItems = [];
 
         // Variáveis para redimensionamento de colunas
