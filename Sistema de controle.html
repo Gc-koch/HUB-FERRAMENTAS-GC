@@ -391,7 +391,39 @@
             min-width: 154px; /* Aumentado de ~110px */
         }
         
-        /* Contador de itens */
+        /* Colunas com largura definida pelo usuário (arrastar a borda do cabeçalho) */
+        .wide-table-container .resizable-table.fixed-cols {
+            table-layout: fixed;
+            max-width: none;
+        }
+
+        .wide-table-container .resizable-table.fixed-cols th,
+        .wide-table-container .resizable-table.fixed-cols td {
+            min-width: 0 !important;
+            max-width: none;
+            overflow: hidden;
+            overflow-wrap: anywhere;
+        }
+
+        /* Medição automática: cada coluna só com o espaço do conteúdo */
+        .wide-table-container .resizable-table.measuring {
+            table-layout: auto;
+            width: auto;
+        }
+
+        .wide-table-container .resizable-table.measuring th,
+        .wide-table-container .resizable-table.measuring td {
+            min-width: 0 !important;
+            max-width: none;
+            white-space: nowrap;
+        }
+
+        .resizable-table th .resize-handle {
+            width: 10px;
+            right: 0;
+        }
+
+        /* Contador de itens */        /* Contador de itens */
         .items-count-badge {
             background-color: var(--secondary-color);
             color: white;
@@ -959,120 +991,155 @@ Equipe Ação do Real
         });
 
         // Função para inicializar o redimensionamento de colunas
+        const MIN_COLUMN_WIDTH = 60;
+        const MAX_AUTO_COLUMN_WIDTH = 400;   // texto maior que isso quebra linha
+
+        // Aplica larguras fixas: cada coluna com a largura dada e a tabela com a soma
+        function getColumnGroup(table) {
+            let group = table.querySelector('colgroup');
+            if (!group) {
+                group = document.createElement('colgroup');
+                table.querySelectorAll('thead th').forEach(() => group.appendChild(document.createElement('col')));
+                table.insertBefore(group, table.firstChild);
+            }
+            return group;
+        }
+
+        function applyColumnWidths(widths) {
+            const table = document.querySelector('#resizableTable');
+            const cols = getColumnGroup(table).children;
+            let total = 0;
+            table.querySelectorAll('thead th').forEach((header, i) => {
+                const w = Math.max(MIN_COLUMN_WIDTH, Math.round(widths[header.getAttribute('data-column')] || 120));
+                cols[i].style.width = w + 'px';
+                total += w;
+            });
+            table.classList.add('fixed-cols');
+            table.style.width = total + 'px';
+        }
+
+        // Mede a largura mínima que cada coluna precisa para mostrar o conteúdo
+        function autoColumnWidths() {
+            const table = document.querySelector('#resizableTable');
+            const headers = table.querySelectorAll('thead th');
+            table.classList.remove('fixed-cols');
+            table.classList.add('measuring');
+            table.style.width = '';
+            Array.from(getColumnGroup(table).children).forEach(c => { c.style.width = ''; });
+            const widths = {};
+            headers.forEach(h => {
+                widths[h.getAttribute('data-column')] = Math.min(MAX_AUTO_COLUMN_WIDTH, Math.ceil(h.getBoundingClientRect().width) + 2);
+            });
+            table.classList.remove('measuring');
+            return widths;
+        }
+
+        // Larguras ajustadas manualmente (só as colunas que o usuário arrastou)
+        function getManualWidths() {
+            try {
+                const saved = JSON.parse(localStorage.getItem('acaoDoRealColumnWidths'));
+                return (saved && typeof saved === 'object') ? saved : {};
+            } catch (e) { return {}; }
+        }
+
         function initColumnResize() {
             const table = document.querySelector('#resizableTable');
-            const headers = table.querySelectorAll('th');
+            if (table.dataset.resizeInit) return;   // evita registrar os eventos duas vezes
+            table.dataset.resizeInit = '1';
             const indicator = document.getElementById('resizeIndicator');
-            
-            headers.forEach(header => {
+
+            table.querySelectorAll('thead th').forEach(header => {
                 const handle = header.querySelector('.resize-handle');
-                
                 handle.addEventListener('mousedown', function(e) {
                     isResizing = true;
                     currentResizeColumn = header;
                     startX = e.pageX;
                     startWidth = header.offsetWidth;
-                    
-                    // Posicionar o indicador
                     const rect = header.getBoundingClientRect();
                     indicator.style.left = (rect.right - 1) + 'px';
                     indicator.style.display = 'block';
-                    
-                    // Adicionar classe de redimensionamento
                     handle.classList.add('resizing');
-                    
+                    document.body.style.cursor = 'col-resize';
                     e.preventDefault();
                     e.stopPropagation();
                 });
+                // Duplo clique na borda: volta a coluna para o ajuste automático
+                handle.addEventListener('dblclick', function(e) {
+                    e.stopPropagation();
+                    const manual = getManualWidths();
+                    delete manual[header.getAttribute('data-column')];
+                    localStorage.setItem('acaoDoRealColumnWidths', JSON.stringify(manual));
+                    loadColumnWidths();
+                    ghScheduleSave();
+                });
             });
-            
+
             document.addEventListener('mousemove', function(e) {
                 if (!isResizing) return;
-                
-                const diffX = e.pageX - startX;
-                const newWidth = Math.max(50, startWidth + diffX);
-                
-                // Atualizar posição do indicador
+                const newWidth = Math.max(MIN_COLUMN_WIDTH, startWidth + (e.pageX - startX));
+                const widths = currentColumnWidths();
+                widths[currentResizeColumn.getAttribute('data-column')] = newWidth;
+                applyColumnWidths(widths);
                 const rect = currentResizeColumn.getBoundingClientRect();
-                indicator.style.left = (rect.left + newWidth - 1) + 'px';
-                
-                // Atualizar largura da coluna
-                const columnIndex = Array.from(currentResizeColumn.parentNode.children).indexOf(currentResizeColumn);
-                const allRows = table.querySelectorAll('tr');
-                
-                allRows.forEach(row => {
-                    const cell = row.children[columnIndex];
-                    if (cell) {
-                        cell.style.width = newWidth + 'px';
-                        cell.style.minWidth = newWidth + 'px';
-                        cell.style.maxWidth = 'none';
-                    }
-                });
-                
-                // Atualizar largura do cabeçalho
-                currentResizeColumn.style.width = newWidth + 'px';
-                currentResizeColumn.style.minWidth = newWidth + 'px';
-                currentResizeColumn.style.maxWidth = 'none';
+                indicator.style.left = (rect.right - 1) + 'px';
             });
-            
+
             document.addEventListener('mouseup', function() {
-                if (isResizing) {
-                    isResizing = false;
-                    indicator.style.display = 'none';
-                    
-                    if (currentResizeColumn) {
-                        const handle = currentResizeColumn.querySelector('.resize-handle');
-                        handle.classList.remove('resizing');
-                        
-                        // Salvar larguras das colunas
-                        saveColumnWidths();
-                        currentResizeColumn = null;
-                    }
+                if (!isResizing) return;
+                isResizing = false;
+                indicator.style.display = 'none';
+                document.body.style.cursor = '';
+                if (currentResizeColumn) {
+                    currentResizeColumn.querySelector('.resize-handle').classList.remove('resizing');
+                    saveColumnWidths(currentResizeColumn.getAttribute('data-column'));
+                    currentResizeColumn = null;
                 }
             });
         }
-        
-        // Função para salvar larguras das colunas
-        function saveColumnWidths() {
-            const table = document.querySelector('#resizableTable');
-            const headers = table.querySelectorAll('th');
+
+        function currentColumnWidths() {
             const widths = {};
-            
-            headers.forEach((header, index) => {
-                const columnName = header.getAttribute('data-column');
-                widths[columnName] = header.offsetWidth;
+            document.querySelectorAll('#resizableTable thead th').forEach(header => {
+                widths[header.getAttribute('data-column')] = header.offsetWidth;
             });
-            
-            localStorage.setItem('acaoDoRealColumnWidths', JSON.stringify(widths));
+            return widths;
         }
-        
-        // Função para carregar larguras das colunas salvas
+
+        // Salva a largura da coluna ajustada manualmente
+        function saveColumnWidths(column) {
+            const manual = getManualWidths();
+            manual[column] = currentColumnWidths()[column];
+            localStorage.setItem('acaoDoRealColumnWidths', JSON.stringify(manual));
+            ghScheduleSave();
+        }
+
+        // Colunas se ajustam ao conteúdo; as ajustadas à mão mantêm a largura escolhida
         function loadColumnWidths() {
-            const savedWidths = JSON.parse(localStorage.getItem('acaoDoRealColumnWidths'));
-            if (!savedWidths) return;
-            
             const table = document.querySelector('#resizableTable');
-            const headers = table.querySelectorAll('th');
-            
-            headers.forEach(header => {
-                const columnName = header.getAttribute('data-column');
-                if (savedWidths[columnName]) {
-                    const width = savedWidths[columnName];
-                    const columnIndex = Array.from(header.parentNode.children).indexOf(header);
-                    const allRows = table.querySelectorAll('tr');
-                    
-                    allRows.forEach(row => {
-                        const cell = row.children[columnIndex];
-                        if (cell) {
-                            cell.style.width = width + 'px';
-                            cell.style.minWidth = width + 'px';
-                        }
+            const wrapper = table.closest('.table-wrapper');
+            if (!wrapper.clientWidth) {   // tabela escondida (login/histórico): mede quando aparecer
+                table.dataset.needsLayout = '1';
+                if (!window.__colObserver) {
+                    window.__colObserver = new ResizeObserver(() => {
+                        if (wrapper.clientWidth && table.dataset.needsLayout) loadColumnWidths();
                     });
-                    
-                    header.style.width = width + 'px';
-                    header.style.minWidth = width + 'px';
+                    window.__colObserver.observe(wrapper);
                 }
+                return;
+            }
+            delete table.dataset.needsLayout;
+            const widths = autoColumnWidths();
+            const manual = getManualWidths();
+            Object.keys(widths).forEach(k => {
+                const v = Number(manual[k]);
+                if (Number.isFinite(v) && v > 0) widths[k] = v;
             });
+            // Se não couber na tela, Observações quebra linha para evitar a barra de rolagem
+            if (!manual.observacoes) {
+                const excess = Object.values(widths).reduce((x, y) => x + y, 0) - wrapper.clientWidth;
+                if (excess > 0) widths.observacoes = Math.max(150, widths.observacoes - excess);
+            }
+            applyColumnWidths(widths);
         }
         
         // Função para redefinir larguras das colunas
@@ -1335,9 +1402,6 @@ Equipe Ação do Real
             const tableBody = document.getElementById('itemsTable');
             tableBody.innerHTML = '';
             
-            // Carregar larguras das colunas salvas
-            loadColumnWidths();
-            
             items.forEach(item => {
                 const row = document.createElement('tr');
                 
@@ -1389,6 +1453,9 @@ Equipe Ação do Real
                 
                 tableBody.appendChild(row);
             });
+            
+            // Ajusta as colunas ao conteúdo (depois de montar as linhas)
+            loadColumnWidths();
             
             // Atualizar contador de itens
             document.getElementById('activeItemsCount').textContent = `${items.length} ${items.length === 1 ? 'item' : 'itens'}`;
