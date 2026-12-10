@@ -2057,6 +2057,10 @@ Equipe Ação do Real
         function ghInit() {
             localStorage.removeItem('acaoDoRealGhToken');   // token antigo salvo em versões anteriores
             document.getElementById('loginForm').addEventListener('submit', handleLogin);
+            if (!GH_VAULT) {   // senha da equipe ainda não configurada: libera sem login (sem sincronização)
+                document.body.classList.remove('locked');
+                return;
+            }
             if (!ghToken()) return;   // sem sessão: mantém a tela de login
             ghLoad().then(() => document.body.classList.remove('locked')).catch(err => {
                 console.error('Erro ao carregar do GitHub:', err);
