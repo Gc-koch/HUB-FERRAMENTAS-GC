@@ -53,11 +53,19 @@
             border: none;
         }
         
+        /* Calendário com caixas de tamanho fixo */
+        #calendar .table {
+            table-layout: fixed;
+            width: 100%;
+        }
+
         .calendar-day {
             border: 1px solid #dee2e6;
+            width: 14.2857%;
             height: 120px;
             padding: 5px;
-            overflow-y: auto;
+            vertical-align: top;
+            overflow: hidden;
             cursor: pointer;
             transition: all 0.2s;
         }
@@ -101,6 +109,9 @@
             border-radius: 3px;
             margin-bottom: 2px;
             cursor: pointer;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
         
         .event-item.warning {
@@ -149,8 +160,20 @@
         }
         
         .alert-section {
-            max-height: 300px;
+            max-height: 360px;
             overflow-y: auto;
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+            gap: 10px;
+            align-content: start;
+        }
+
+        .alert-section .alert-item {
+            margin-bottom: 0;
+        }
+
+        .alert-section > .text-muted {
+            grid-column: 1 / -1;
         }
         
         .alert-item {
@@ -368,7 +391,39 @@
             min-width: 154px; /* Aumentado de ~110px */
         }
         
-        /* Contador de itens */
+        /* Colunas com largura definida pelo usuário (arrastar a borda do cabeçalho) */
+        .wide-table-container .resizable-table.fixed-cols {
+            table-layout: fixed;
+            max-width: none;
+        }
+
+        .wide-table-container .resizable-table.fixed-cols th,
+        .wide-table-container .resizable-table.fixed-cols td {
+            min-width: 0 !important;
+            max-width: none;
+            overflow: hidden;
+            overflow-wrap: anywhere;
+        }
+
+        /* Medição automática: cada coluna só com o espaço do conteúdo */
+        .wide-table-container .resizable-table.measuring {
+            table-layout: auto;
+            width: auto;
+        }
+
+        .wide-table-container .resizable-table.measuring th,
+        .wide-table-container .resizable-table.measuring td {
+            min-width: 0 !important;
+            max-width: none;
+            white-space: nowrap;
+        }
+
+        .resizable-table th .resize-handle {
+            width: 10px;
+            right: 0;
+        }
+
+        /* Contador de itens */        /* Contador de itens */
         .items-count-badge {
             background-color: var(--secondary-color);
             color: white;
@@ -432,9 +487,32 @@
         .btn-sm {
             padding: 6px 12px; /* Aumentado */
         }
+
+        /* Tela de login da equipe */
+        body.locked > *:not(#loginOverlay):not(script) { display: none !important; }
+        #loginOverlay { display: none; }
+        body.locked #loginOverlay {
+            display: flex; position: fixed; inset: 0; z-index: 2000;
+            align-items: center; justify-content: center; background: #f4f6f9;
+        }
+        #loginOverlay .login-box {
+            width: 100%; max-width: 380px; background: #fff; border-radius: 10px;
+            padding: 30px; box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+        }
     </style>
 </head>
-<body>
+<body class="locked">
+    <!-- Login da equipe -->
+    <div id="loginOverlay">
+        <form class="login-box" id="loginForm" autocomplete="off">
+            <h5 class="mb-1"><i class="bi bi-lock"></i> Sistema de Controle</h5>
+            <p class="text-muted small mb-3">Digite a senha da equipe para acessar.</p>
+            <input type="password" class="form-control mb-2" id="loginPassword" placeholder="Senha da equipe" maxlength="200" required autofocus>
+            <div class="text-danger small mb-2" id="loginError"></div>
+            <button type="submit" class="btn btn-primary w-100" id="loginBtn">Entrar</button>
+        </form>
+    </div>
+
     <!-- Navbar -->
     <nav class="navbar navbar-expand-lg navbar-dark">
         <div class="main-container">
@@ -470,7 +548,7 @@
         <!-- View Início -->
         <div id="inicioView">
             <div class="row">
-                <!-- Coluna Esquerda: Formulário e Alertas -->
+                <!-- Coluna Esquerda: Formulário -->
                 <div class="col-md-4">
                     <!-- Formulário de Cadastro -->
                     <div class="card">
@@ -525,24 +603,6 @@
                         </div>
                     </div>
 
-                    <!-- Alertas -->
-                    <div class="card">
-                        <div class="card-header d-flex justify-content-between align-items-center">
-                            <span><i class="bi bi-bell"></i> Alertas de Expiração</span>
-                            <div>
-                                <button class="btn btn-sm btn-outline-primary me-1" id="selectAllBtn">
-                                    <i class="bi bi-check-all"></i> Todos
-                                </button>
-                                <button class="btn btn-sm btn-warning" id="sendBulkEmailBtn" disabled>
-                                    <i class="bi bi-envelope"></i> Email
-                                    <span class="selected-count" id="selectedCount">0</span>
-                                </button>
-                            </div>
-                        </div>
-                        <div class="card-body alert-section" id="alertsContainer">
-                            <!-- Alertas serão inseridos aqui dinamicamente -->
-                        </div>
-                    </div>
                 </div>
 
                 <!-- Coluna Direita: Calendário e Lista (AUMENTADA 40%) -->
@@ -552,15 +612,11 @@
                         <div class="card-header d-flex justify-content-between align-items-center">
                             <span><i class="bi bi-calendar-event"></i> Calendário de Ofertas</span>
                             <div class="d-flex align-items-center">
-                                <select class="form-select form-select-sm year-selector me-2" id="yearSelector">
-                                    <option value="2025" selected>2025</option>
-                                    <option value="2026">2026</option>
-                                </select>
                                 <div>
                                     <button class="btn btn-sm btn-outline-secondary" id="prevMonth">
                                         <i class="bi bi-chevron-left"></i>
                                     </button>
-                                    <span id="currentMonth" class="mx-2">Outubro 2025</span>
+                                    <span id="currentMonth" class="mx-2"></span>
                                     <button class="btn btn-sm btn-outline-secondary" id="nextMonth">
                                         <i class="bi bi-chevron-right"></i>
                                     </button>
@@ -616,6 +672,25 @@
                                     </table>
                                 </div>
                             </div>
+                        </div>
+                    </div>
+
+                    <!-- Alertas (largura total, abaixo da lista) -->
+                    <div class="card wide-list-card">
+                        <div class="card-header d-flex justify-content-between align-items-center">
+                            <span><i class="bi bi-bell"></i> Alertas de Expiração</span>
+                            <div>
+                                <button class="btn btn-sm btn-outline-primary me-1" id="selectAllBtn">
+                                    <i class="bi bi-check-all"></i> Todos
+                                </button>
+                                <button class="btn btn-sm btn-warning" id="sendBulkEmailBtn" disabled>
+                                    <i class="bi bi-envelope"></i> Email
+                                    <span class="selected-count" id="selectedCount">0</span>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="card-body alert-section" id="alertsContainer">
+                            <!-- Alertas serão inseridos aqui dinamicamente -->
                         </div>
                     </div>
                 </div>
@@ -749,13 +824,12 @@ Equipe Ação do Real
                         </div>
                     </div>
                     <div class="mb-3">
-                        <label for="ghToken" class="form-label">Sincronização GitHub (repositório privado)</label>
-                        <input type="password" class="form-control" id="ghToken" placeholder="Cole o token pessoal do GitHub" autocomplete="off" maxlength="200">
-                        <div class="form-text">O token fica salvo apenas neste navegador. Os dados são gravados automaticamente em Gc-koch/hub-ferramentas-dados.</div>
+                        <label class="form-label">Sincronização GitHub (repositório privado)</label>
+                        <div class="form-text">Os dados são gravados automaticamente em Gc-koch/hub-ferramentas-dados.</div>
                         <div class="d-grid gap-2 mt-2">
-                            <button class="btn btn-outline-success" id="ghConnectBtn"><i class="bi bi-github"></i> Conectar e carregar do GitHub</button>
+                            <button class="btn btn-outline-success" id="ghConnectBtn"><i class="bi bi-arrow-repeat"></i> Recarregar do GitHub</button>
                             <button class="btn btn-outline-primary" id="ghSaveNowBtn"><i class="bi bi-cloud-upload"></i> Salvar no GitHub agora</button>
-                            <button class="btn btn-outline-danger" id="ghDisconnectBtn"><i class="bi bi-x-circle"></i> Desconectar</button>
+                            <button class="btn btn-outline-danger" id="ghDisconnectBtn"><i class="bi bi-box-arrow-right"></i> Sair
                         </div>
                     </div>
                 </div>
@@ -843,9 +917,9 @@ Equipe Ação do Real
         };
 
         // Variáveis para controle do calendário
-        let currentDate = new Date('2025-10-26'); // Data base para mostrar outubro 2025
+        let currentDate = new Date(); // Abre no mês e ano atuais
         let currentMonth = currentDate.getMonth();
-        let currentYear = 2025; // Ano inicial
+        let currentYear = currentDate.getFullYear();
         let selectedItems = [];
 
         // Variáveis para redimensionamento de colunas
@@ -881,11 +955,6 @@ Equipe Ação do Real
             document.getElementById('itemForm').addEventListener('submit', handleFormSubmit);
             document.getElementById('prevMonth').addEventListener('click', showPreviousMonth);
             document.getElementById('nextMonth').addEventListener('click', showNextMonth);
-            document.getElementById('yearSelector').addEventListener('change', function() {
-                currentYear = parseInt(this.value);
-                currentMonth = 0; // Volta para janeiro quando muda o ano
-                renderCalendar(currentMonth, currentYear);
-            });
             document.getElementById('sendEmailBtn').addEventListener('click', sendEmail);
             document.getElementById('saveConfigBtn').addEventListener('click', saveSettings);
             document.getElementById('sendBulkEmailBtn').addEventListener('click', openBulkEmailModal);
@@ -897,6 +966,13 @@ Equipe Ação do Real
             document.getElementById('restoreDataBtn').addEventListener('click', triggerRestore);
             document.getElementById('restoreFileInput').addEventListener('change', restoreData);
             document.getElementById('resetColumnsBtn').addEventListener('click', resetColumnWidths);
+            // Campos de data: clicar abre o calendário; digitar continua funcionando
+            ['startDate', 'endDate'].forEach(id => {
+                document.getElementById(id).addEventListener('click', function () {
+                    if (typeof this.showPicker !== 'function') return;
+                    try { this.showPicker(); } catch (err) { /* navegador não permite: segue com digitação */ }
+                });
+            });
             document.getElementById('ghConnectBtn').addEventListener('click', ghConnect);
             document.getElementById('ghSaveNowBtn').addEventListener('click', () => ghSave(true));
             document.getElementById('ghDisconnectBtn').addEventListener('click', ghDisconnect);
@@ -915,120 +991,155 @@ Equipe Ação do Real
         });
 
         // Função para inicializar o redimensionamento de colunas
+        const MIN_COLUMN_WIDTH = 60;
+        const MAX_AUTO_COLUMN_WIDTH = 400;   // texto maior que isso quebra linha
+
+        // Aplica larguras fixas: cada coluna com a largura dada e a tabela com a soma
+        function getColumnGroup(table) {
+            let group = table.querySelector('colgroup');
+            if (!group) {
+                group = document.createElement('colgroup');
+                table.querySelectorAll('thead th').forEach(() => group.appendChild(document.createElement('col')));
+                table.insertBefore(group, table.firstChild);
+            }
+            return group;
+        }
+
+        function applyColumnWidths(widths) {
+            const table = document.querySelector('#resizableTable');
+            const cols = getColumnGroup(table).children;
+            let total = 0;
+            table.querySelectorAll('thead th').forEach((header, i) => {
+                const w = Math.max(MIN_COLUMN_WIDTH, Math.round(widths[header.getAttribute('data-column')] || 120));
+                cols[i].style.width = w + 'px';
+                total += w;
+            });
+            table.classList.add('fixed-cols');
+            table.style.width = total + 'px';
+        }
+
+        // Mede a largura mínima que cada coluna precisa para mostrar o conteúdo
+        function autoColumnWidths() {
+            const table = document.querySelector('#resizableTable');
+            const headers = table.querySelectorAll('thead th');
+            table.classList.remove('fixed-cols');
+            table.classList.add('measuring');
+            table.style.width = '';
+            Array.from(getColumnGroup(table).children).forEach(c => { c.style.width = ''; });
+            const widths = {};
+            headers.forEach(h => {
+                widths[h.getAttribute('data-column')] = Math.min(MAX_AUTO_COLUMN_WIDTH, Math.ceil(h.getBoundingClientRect().width) + 2);
+            });
+            table.classList.remove('measuring');
+            return widths;
+        }
+
+        // Larguras ajustadas manualmente (só as colunas que o usuário arrastou)
+        function getManualWidths() {
+            try {
+                const saved = JSON.parse(localStorage.getItem('acaoDoRealColumnWidths'));
+                return (saved && typeof saved === 'object') ? saved : {};
+            } catch (e) { return {}; }
+        }
+
         function initColumnResize() {
             const table = document.querySelector('#resizableTable');
-            const headers = table.querySelectorAll('th');
+            if (table.dataset.resizeInit) return;   // evita registrar os eventos duas vezes
+            table.dataset.resizeInit = '1';
             const indicator = document.getElementById('resizeIndicator');
-            
-            headers.forEach(header => {
+
+            table.querySelectorAll('thead th').forEach(header => {
                 const handle = header.querySelector('.resize-handle');
-                
                 handle.addEventListener('mousedown', function(e) {
                     isResizing = true;
                     currentResizeColumn = header;
                     startX = e.pageX;
                     startWidth = header.offsetWidth;
-                    
-                    // Posicionar o indicador
                     const rect = header.getBoundingClientRect();
                     indicator.style.left = (rect.right - 1) + 'px';
                     indicator.style.display = 'block';
-                    
-                    // Adicionar classe de redimensionamento
                     handle.classList.add('resizing');
-                    
+                    document.body.style.cursor = 'col-resize';
                     e.preventDefault();
                     e.stopPropagation();
                 });
+                // Duplo clique na borda: volta a coluna para o ajuste automático
+                handle.addEventListener('dblclick', function(e) {
+                    e.stopPropagation();
+                    const manual = getManualWidths();
+                    delete manual[header.getAttribute('data-column')];
+                    localStorage.setItem('acaoDoRealColumnWidths', JSON.stringify(manual));
+                    loadColumnWidths();
+                    ghScheduleSave();
+                });
             });
-            
+
             document.addEventListener('mousemove', function(e) {
                 if (!isResizing) return;
-                
-                const diffX = e.pageX - startX;
-                const newWidth = Math.max(50, startWidth + diffX);
-                
-                // Atualizar posição do indicador
+                const newWidth = Math.max(MIN_COLUMN_WIDTH, startWidth + (e.pageX - startX));
+                const widths = currentColumnWidths();
+                widths[currentResizeColumn.getAttribute('data-column')] = newWidth;
+                applyColumnWidths(widths);
                 const rect = currentResizeColumn.getBoundingClientRect();
-                indicator.style.left = (rect.left + newWidth - 1) + 'px';
-                
-                // Atualizar largura da coluna
-                const columnIndex = Array.from(currentResizeColumn.parentNode.children).indexOf(currentResizeColumn);
-                const allRows = table.querySelectorAll('tr');
-                
-                allRows.forEach(row => {
-                    const cell = row.children[columnIndex];
-                    if (cell) {
-                        cell.style.width = newWidth + 'px';
-                        cell.style.minWidth = newWidth + 'px';
-                        cell.style.maxWidth = 'none';
-                    }
-                });
-                
-                // Atualizar largura do cabeçalho
-                currentResizeColumn.style.width = newWidth + 'px';
-                currentResizeColumn.style.minWidth = newWidth + 'px';
-                currentResizeColumn.style.maxWidth = 'none';
+                indicator.style.left = (rect.right - 1) + 'px';
             });
-            
+
             document.addEventListener('mouseup', function() {
-                if (isResizing) {
-                    isResizing = false;
-                    indicator.style.display = 'none';
-                    
-                    if (currentResizeColumn) {
-                        const handle = currentResizeColumn.querySelector('.resize-handle');
-                        handle.classList.remove('resizing');
-                        
-                        // Salvar larguras das colunas
-                        saveColumnWidths();
-                        currentResizeColumn = null;
-                    }
+                if (!isResizing) return;
+                isResizing = false;
+                indicator.style.display = 'none';
+                document.body.style.cursor = '';
+                if (currentResizeColumn) {
+                    currentResizeColumn.querySelector('.resize-handle').classList.remove('resizing');
+                    saveColumnWidths(currentResizeColumn.getAttribute('data-column'));
+                    currentResizeColumn = null;
                 }
             });
         }
-        
-        // Função para salvar larguras das colunas
-        function saveColumnWidths() {
-            const table = document.querySelector('#resizableTable');
-            const headers = table.querySelectorAll('th');
+
+        function currentColumnWidths() {
             const widths = {};
-            
-            headers.forEach((header, index) => {
-                const columnName = header.getAttribute('data-column');
-                widths[columnName] = header.offsetWidth;
+            document.querySelectorAll('#resizableTable thead th').forEach(header => {
+                widths[header.getAttribute('data-column')] = header.offsetWidth;
             });
-            
-            localStorage.setItem('acaoDoRealColumnWidths', JSON.stringify(widths));
+            return widths;
         }
-        
-        // Função para carregar larguras das colunas salvas
+
+        // Salva a largura da coluna ajustada manualmente
+        function saveColumnWidths(column) {
+            const manual = getManualWidths();
+            manual[column] = currentColumnWidths()[column];
+            localStorage.setItem('acaoDoRealColumnWidths', JSON.stringify(manual));
+            ghScheduleSave();
+        }
+
+        // Colunas se ajustam ao conteúdo; as ajustadas à mão mantêm a largura escolhida
         function loadColumnWidths() {
-            const savedWidths = JSON.parse(localStorage.getItem('acaoDoRealColumnWidths'));
-            if (!savedWidths) return;
-            
             const table = document.querySelector('#resizableTable');
-            const headers = table.querySelectorAll('th');
-            
-            headers.forEach(header => {
-                const columnName = header.getAttribute('data-column');
-                if (savedWidths[columnName]) {
-                    const width = savedWidths[columnName];
-                    const columnIndex = Array.from(header.parentNode.children).indexOf(header);
-                    const allRows = table.querySelectorAll('tr');
-                    
-                    allRows.forEach(row => {
-                        const cell = row.children[columnIndex];
-                        if (cell) {
-                            cell.style.width = width + 'px';
-                            cell.style.minWidth = width + 'px';
-                        }
+            const wrapper = table.closest('.table-wrapper');
+            if (!wrapper.clientWidth) {   // tabela escondida (login/histórico): mede quando aparecer
+                table.dataset.needsLayout = '1';
+                if (!window.__colObserver) {
+                    window.__colObserver = new ResizeObserver(() => {
+                        if (wrapper.clientWidth && table.dataset.needsLayout) loadColumnWidths();
                     });
-                    
-                    header.style.width = width + 'px';
-                    header.style.minWidth = width + 'px';
+                    window.__colObserver.observe(wrapper);
                 }
+                return;
+            }
+            delete table.dataset.needsLayout;
+            const widths = autoColumnWidths();
+            const manual = getManualWidths();
+            Object.keys(widths).forEach(k => {
+                const v = Number(manual[k]);
+                if (Number.isFinite(v) && v > 0) widths[k] = v;
             });
+            // Se não couber na tela, Observações quebra linha para evitar a barra de rolagem
+            if (!manual.observacoes) {
+                const excess = Object.values(widths).reduce((x, y) => x + y, 0) - wrapper.clientWidth;
+                if (excess > 0) widths.observacoes = Math.max(150, widths.observacoes - excess);
+            }
+            applyColumnWidths(widths);
         }
         
         // Função para redefinir larguras das colunas
@@ -1066,6 +1177,7 @@ Equipe Ação do Real
         // Seletor de ano sem limite: sempre cobre do ano exibido -2 até +5
         function syncYearSelector(year) {
             const sel = document.getElementById('yearSelector');
+            if (!sel) return;   // seletor de ano removido: navegação só pelas setas
             const existing = Array.from(sel.options).map(o => parseInt(o.value));
             const from = Math.min(2025, year - 2, ...existing);
             const to = Math.max(year + 5, ...existing);
@@ -1290,9 +1402,6 @@ Equipe Ação do Real
             const tableBody = document.getElementById('itemsTable');
             tableBody.innerHTML = '';
             
-            // Carregar larguras das colunas salvas
-            loadColumnWidths();
-            
             items.forEach(item => {
                 const row = document.createElement('tr');
                 
@@ -1344,6 +1453,9 @@ Equipe Ação do Real
                 
                 tableBody.appendChild(row);
             });
+            
+            // Ajusta as colunas ao conteúdo (depois de montar as linhas)
+            loadColumnWidths();
             
             // Atualizar contador de itens
             document.getElementById('activeItemsCount').textContent = `${items.length} ${items.length === 1 ? 'item' : 'itens'}`;
@@ -1753,14 +1865,16 @@ Equipe Ação do Real
         const GH_REPO = 'Gc-koch/hub-ferramentas-dados';
         const GH_PATH = 'sistema-controle/dados.json';
         const GH_API = `https://api.github.com/repos/${GH_REPO}/contents/${GH_PATH}`;
-        const GH_TOKEN_KEY = 'acaoDoRealGhToken';
+        const GH_TOKEN_KEY = 'acaoDoRealGhSession';   // sessionStorage: some ao fechar a aba
+        // Cofre: token do GitHub criptografado com a senha da equipe (gerado em "Gerar Acesso Equipe.html")
+        const GH_VAULT = null;
         let ghSha = null;          // versão atual do arquivo no GitHub
         let ghTimer = null;
         let ghBusy = false;
         let ghPending = false;
         let ghReady = false;       // só salva depois de carregar do GitHub (evita sobrescrever)
 
-        function ghToken() { return localStorage.getItem(GH_TOKEN_KEY) || ''; }
+        function ghToken() { return sessionStorage.getItem(GH_TOKEN_KEY) || ''; }
 
         function ghSetStatus(text, cls) {
             const el = document.getElementById('ghStatus');
@@ -1874,39 +1988,83 @@ Equipe Ação do Real
         }
 
         async function ghConnect() {
-            const input = document.getElementById('ghToken');
-            const token = input.value.trim();
-            if (token) {
-                if (!/^[A-Za-z0-9_]+$/.test(token)) { alert('Token inválido.'); return; }
-                localStorage.setItem(GH_TOKEN_KEY, token);
-            }
-            if (!ghToken()) { alert('Informe o token do GitHub.'); return; }
-            input.value = '';
+            if (!ghToken()) return;
             ghReady = false;
             try {
                 await ghLoad();
-                alert('Conectado ao GitHub. Os dados serão salvos automaticamente.');
+                alert('Dados recarregados do GitHub.');
             } catch (err) {
-                console.error('Erro ao conectar no GitHub:', err);
-                ghSetStatus('erro ao conectar', 'danger');
-                alert('Não foi possível conectar ao GitHub. Verifique se o token tem acesso ao repositório ' + GH_REPO + '.');
+                console.error('Erro ao carregar do GitHub:', err);
+                ghSetStatus('erro ao carregar', 'danger');
+                alert('Não foi possível carregar do GitHub.');
             }
         }
 
         function ghDisconnect() {
-            localStorage.removeItem(GH_TOKEN_KEY);
+            sessionStorage.removeItem(GH_TOKEN_KEY);
+            // Remove a cópia local dos dados para não ficar acessível neste computador
+            ['acaoDoRealItems', 'acaoDoRealHistory', 'acaoDoRealSettings'].forEach(k => localStorage.removeItem(k));
             ghReady = false;
             ghSha = null;
             clearTimeout(ghTimer);
-            ghSetStatus('desconectado', 'secondary');
-            alert('Desconectado do GitHub. Os dados continuam salvos neste navegador.');
+            location.reload();
+        }
+
+        function b64ToBytes(b64) { return Uint8Array.from(atob(b64), c => c.charCodeAt(0)); }
+
+        async function decryptVault(password) {
+            const enc = new TextEncoder();
+            const baseKey = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
+            const key = await crypto.subtle.deriveKey(
+                { name: 'PBKDF2', salt: b64ToBytes(GH_VAULT.salt), iterations: GH_VAULT.it, hash: 'SHA-256' },
+                baseKey, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+            const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(GH_VAULT.iv) }, key, b64ToBytes(GH_VAULT.ct));
+            return new TextDecoder().decode(plain);
+        }
+
+        async function handleLogin(e) {
+            e.preventDefault();
+            const errEl = document.getElementById('loginError');
+            const btn = document.getElementById('loginBtn');
+            const pwd = document.getElementById('loginPassword');
+            errEl.textContent = '';
+            if (!GH_VAULT) { errEl.textContent = 'Acesso da equipe ainda não configurado.'; return; }
+            btn.disabled = true;
+            btn.textContent = 'Verificando...';
+            try {
+                const token = await decryptVault(pwd.value);
+                sessionStorage.setItem(GH_TOKEN_KEY, token);
+            } catch (err) {
+                errEl.textContent = 'Senha incorreta.';
+                btn.disabled = false;
+                btn.textContent = 'Entrar';
+                pwd.select();
+                return;
+            }
+            pwd.value = '';
+            try {
+                await ghLoad();
+                document.body.classList.remove('locked');
+            } catch (err) {
+                console.error('Erro ao carregar do GitHub:', err);
+                sessionStorage.removeItem(GH_TOKEN_KEY);
+                errEl.textContent = 'Não foi possível acessar os dados no GitHub. Avise o responsável.';
+            }
+            btn.disabled = false;
+            btn.textContent = 'Entrar';
         }
 
         function ghInit() {
-            if (!ghToken()) return;
-            ghLoad().catch(err => {
+            localStorage.removeItem('acaoDoRealGhToken');   // token antigo salvo em versões anteriores
+            document.getElementById('loginForm').addEventListener('submit', handleLogin);
+            if (!GH_VAULT) {   // senha da equipe ainda não configurada: libera sem login (sem sincronização)
+                document.body.classList.remove('locked');
+                return;
+            }
+            if (!ghToken()) return;   // sem sessão: mantém a tela de login
+            ghLoad().then(() => document.body.classList.remove('locked')).catch(err => {
                 console.error('Erro ao carregar do GitHub:', err);
-                ghSetStatus('erro ao carregar', 'danger');
+                sessionStorage.removeItem(GH_TOKEN_KEY);
             });
         }
     </script>
